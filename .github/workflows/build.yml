@@ -3,21 +3,22 @@ on: [push, workflow_dispatch]
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: arduino/setup-arduino-cli@v2
       - name: Installa scheda e libreria
         run: |
-          URL=https://static-cdn.m5stack.com/resource/arduino/package_m5stack_index.json
+          URL=https://espressif.github.io/arduino-esp32/package_esp32_index.json
           arduino-cli core update-index --additional-urls $URL
-          arduino-cli core install m5stack:esp32 --additional-urls $URL
+          arduino-cli core install esp32:esp32 --additional-urls $URL
           arduino-cli lib update-index
           arduino-cli lib install M5Cardputer
       - name: Compila
         run: |
           mkdir -p sketch/CardChess
           cp CardChess.ino chess.h chess.cpp sketch/CardChess/
-          arduino-cli compile --fqbn m5stack:esp32:m5stack_cardputer --output-dir out sketch/CardChess
+          arduino-cli compile --fqbn esp32:esp32:m5stack_cardputer --output-dir out sketch/CardChess
       - uses: actions/upload-artifact@v4
         with:
           name: CardChess-bin
