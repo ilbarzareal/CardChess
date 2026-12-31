@@ -265,12 +265,27 @@ static void handleKey(char c) {
   }
 }
 
+// Diagnostica: mostra il motivo dell'ultimo riavvio
+static void showResetReason() {
+  int r = (int)esp_reset_reason();
+  const char *n = r == 1 ? "accensione" : r == 3 ? "software" : r == 4 ? "CRASH" :
+                  (r >= 5 && r <= 7) ? "WATCHDOG" : r == 9 ? "BATTERIA/TENSIONE" : "altro";
+  M5Cardputer.Display.fillScreen(TFT_BLACK);
+  M5Cardputer.Display.setTextColor(TFT_WHITE);
+  M5Cardputer.Display.setTextSize(2);
+  M5Cardputer.Display.setCursor(8, 40);
+  M5Cardputer.Display.printf("Reset: %d\n %s", r, n);
+  delay(4000);
+  M5Cardputer.Display.setTextSize(1);
+}
+
 void setup() {
   auto cfg = M5.config();
   M5Cardputer.begin(cfg, true);
   M5Cardputer.Display.setRotation(1);
   M5Cardputer.Display.setBrightness(120);
   M5Cardputer.Speaker.setVolume(100);
+  showResetReason();
   canvas.setColorDepth(16);
   canvas.createSprite(240, 135);
   canvas.setTextFont(1);
