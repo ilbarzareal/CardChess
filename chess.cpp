@@ -24,7 +24,7 @@ static uint32_t computeHash(const Position &p) {
 void chessInit(Position &p) {
   memset(&p, 0, sizeof(p));
   const int back[8] = {ROOK, KNIGHT, BISHOP, QUEEN, KING, BISHOP, KNIGHT, ROOK};
-  // riga 0 = traversa 1
+  // row 0 = rank 1
   for (int f = 0; f < 8; f++) {
     p.b[f] = back[f];
     p.b[16 + f] = PAWN;
@@ -40,7 +40,7 @@ void chessInit(Position &p) {
 
 static bool attacked(const Position &p, int sq, int by) {
   int col = by ? BLACK_BIT : 0;
-  int pd = by ? 16 : -16;  // da sq verso il pedone attaccante
+  int pd = by ? 16 : -16;  // from sq towards the attacking pawn
   for (int d = -1; d <= 1; d += 2) {
     int s = sq + pd + d;
     if (!(s & 0x88) && p.b[s] == (PAWN | col)) return true;
@@ -168,7 +168,7 @@ void makeMove(Position &p, const Move &m) {
   p.castle &= castleMask(m.from) & castleMask(m.to);
   p.ep = -1;
   if (m.flags & F_DOUBLE) {
-    // registra l'en passant solo se un pedone avversario puo' davvero catturare
+    // set en passant only if an enemy pawn can actually capture
     int enemy = PAWN | (us ? 0 : BLACK_BIT);
     for (int d = -1; d <= 1; d += 2) {
       int s = m.to + d;
@@ -211,7 +211,7 @@ Result gameResult(Position &p, const uint32_t *history, int nHist) {
   return PLAYING;
 }
 
-// ---------------- Ricerca ----------------
+// ---------------- Search ----------------
 static const int VAL[7] = {0, 100, 320, 330, 500, 900, 0};
 static const int MATE_SCORE = 30000;
 static const int MAX_PLY = 24;
@@ -241,7 +241,7 @@ static int evaluate(const Position &p) {
     int t = pc & 7, black = (pc & BLACK_BIT) != 0;
     int f = s & 7, r = black ? 7 - (s >> 4) : (s >> 4);
     int df = f < 4 ? 3 - f : f - 4, dr = r < 4 ? 3 - r : r - 4;
-    int center = 6 - df - dr;  // 0 (angolo) .. 6 (centro)
+    int center = 6 - df - dr;  // 0 (corner) .. 6 (center)
     int v = VAL[t];
     switch (t) {
       case PAWN:
@@ -308,7 +308,7 @@ static int quiesce(const Position &p, int alpha, int beta, int ply, int sp) {
   scoreMoves(p, sp, n);
   for (int i = sp; i < sp + n; i++) {
     pickBest(i, sp + n);
-    if (scoreStack[i] <= 0) break;  // solo catture e promozioni
+    if (scoreStack[i] <= 0) break;  // captures and promotions only
     Position q = p;
     makeMove(q, moveStack[i]);
     if (inCheck(q, p.side)) continue;
@@ -376,7 +376,7 @@ Move findBestMove(const Position &pos, int maxDepth, uint32_t maxMs, ClockFn clo
       if (gStop) break;
       if (s > alpha) { alpha = s; bi = i; }
     }
-    // anche un'iterazione interrotta e' valida: la prima mossa e' la migliore precedente
+    // a partial iteration is still valid: the first move is the previous best
     if (bi >= 0) {
       best = root[bi];
       Move m = root[bi]; int z = noiseOf[bi];

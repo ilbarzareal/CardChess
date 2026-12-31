@@ -1,5 +1,5 @@
-// CardChess - scacchi per M5Stack Cardputer: contro il bot o 1 contro 1
-// Libreria richiesta: M5Cardputer (con M5Unified e M5GFX)
+// CardChess - chess for M5Stack Cardputer: vs the bot or two players
+// Required library: M5Cardputer (with M5Unified and M5GFX)
 #include <M5Cardputer.h>
 #include <Preferences.h>
 #include "chess.h"
@@ -9,30 +9,30 @@ SET_LOOP_TASK_STACK_SIZE(24 * 1024);
 static const int SQ = 16, BX = 2, BY = 3;
 static const int MAX_HIST = 600;
 
-// Senza schermo nel costruttore: l'ordine di inizializzazione degli oggetti globali
-// non e' garantito, quindi lo schermo viene indicato solo al momento del disegno.
+// No display in the constructor: the initialization order of global objects is
+// not guaranteed, so the display is passed only when drawing.
 M5Canvas canvas;
 Preferences prefs;
 
-static const char *LEVEL_NAME[3] = {"Facile", "Medio", "Difficile"};
+static const char *LEVEL_NAME[3] = {"Easy", "Medium", "Hard"};
 static const int LEVEL_DEPTH[3] = {2, 4, 20};
 static const uint32_t LEVEL_MS[3] = {1000, 3000, 6000};
 static const int LEVEL_NOISE[3] = {180, 30, 0};
-static const char *COLOR_NAME[3] = {"Bianco", "Nero", "Casuale"};
+static const char *COLOR_NAME[3] = {"White", "Black", "Random"};
 
-// Tempi di gioco: minuti a testa + secondi di incremento per mossa (0 = senza tempo)
+// Time controls: minutes per player + increment in seconds per move (0 = no clock)
 static const int N_TIMES = 10;
 static const int TIME_MIN[N_TIMES] = {0, 1, 3, 3, 5, 5, 10, 10, 15, 30};
 static const int TIME_INC[N_TIMES] = {0, 0, 0, 2, 0, 3, 0, 5, 10, 0};
 
 static const int N_VOL = 6;
-static const char *VOL_NAME[N_VOL] = {"Muto", "1", "2", "3", "4", "5"};
+static const char *VOL_NAME[N_VOL] = {"Off", "1", "2", "3", "4", "5"};
 static const uint8_t VOL_VALUE[N_VOL] = {0, 40, 80, 130, 190, 255};
 
-// impostazioni scelte nel menu
+// menu settings
 static int setMode = 0, setLevel = 1, setColor = 0, setTime = 0, volume = 2, rotation = 1;
 
-// partita in corso
+// current game
 static Position pos;
 static Move moves[MAX_HIST];
 static uint32_t hashes[MAX_HIST];
@@ -42,12 +42,12 @@ static int nLegal = 0;
 static Result result = PLAYING;
 static bool started = false;
 static bool twoPlayers = false;
-static int human = 0;          // 0 = bianco, 1 = nero
+static int human = 0;          // 0 = white, 1 = black
 static int level = 1;
 static int timeMode = 0;
-static int32_t remain[2];      // millisecondi
+static int32_t remain[2];      // milliseconds
 static uint32_t lastTick = 0;
-static int flagged = -1;       // colore che ha esaurito il tempo
+static int flagged = -1;       // side that ran out of time
 
 static int cur = 0x14, sel = -1, fileTyped = -1, menuRow = 4;
 static Move pendingPromo;
@@ -56,7 +56,7 @@ static bool inMenu = true;
 static bool thinking = false;
 static int32_t shownClock = -1;
 
-// Sagome 14x14 dei pezzi: pedone, cavallo, alfiere, torre, donna, re
+// 14x14 piece shapes: pawn, knight, bishop, rook, queen, king
 static const char *ART[6][14] = {
   {"..............", "..............", "......##......", ".....####.....", ".....####.....",
    "......##......", ".....####.....", "......##......", "......##......", ".....####.....",
@@ -124,19 +124,19 @@ static String timeText(int32_t ms) {
 }
 
 static String timeName(int i) {
-  if (!TIME_MIN[i]) return String("Senza tempo");
+  if (!TIME_MIN[i]) return String("No clock");
   char b[20];
   snprintf(b, sizeof(b), "%d min + %d s", TIME_MIN[i], TIME_INC[i]);
   return String(b);
 }
 
-// valore che cambia solo quando cambia il testo dell'orologio attivo
+// changes only when the text of the running clock changes
 static int32_t clockKey() {
   int32_t ms = remain[pos.side];
   return ms < 10000 ? ms / 100 : 100000 + (ms + 999) / 1000;
 }
 
-// testo nel pannello: a destra della scacchiera, o sotto se lo schermo e' verticale
+// side panel text: right of the board, or below it in portrait
 static void panel(int y, const String &text, uint16_t color = TFT_WHITE, int size = 1) {
   canvas.setTextSize(size);
   canvas.setTextColor(color);
@@ -148,7 +148,7 @@ static void drawClock(int y, int side) {
   bool active = pos.side == side && !gameOver();
   uint16_t c = active ? TFT_GREEN : TFT_DARKGREY;
   if (remain[side] < 10000) c = TFT_RED;
-  panel(y + 4, side ? "N" : "B", c);
+  panel(y + 4, side ? "B" : "W", c);
   canvas.setTextSize(2);
   canvas.setTextColor(c);
   canvas.drawString(timeText(remain[side]), portrait() ? 16 : 148, portrait() ? y + 131 : y);
@@ -181,43 +181,43 @@ static void drawGame() {
   canvas.drawRect(screenX(cur), screenY(cur), SQ, SQ, TFT_BLUE);
   canvas.drawRect(screenX(cur) + 1, screenY(cur) + 1, SQ - 2, SQ - 2, TFT_CYAN);
 
-  panel(2, twoPlayers ? String("1 contro 1") : String("Bot ") + LEVEL_NAME[level], TFT_YELLOW);
+  panel(2, twoPlayers ? String("2 players") : String("Bot ") + LEVEL_NAME[level], TFT_YELLOW);
   if (timed()) {
-    int top = flipped() ? 0 : 1;  // l'orologio in alto e' di chi sta in alto
+    int top = flipped() ? 0 : 1;  // the upper clock belongs to the upper player
     drawClock(14, top);
     drawClock(34, top ^ 1);
   } else {
-    if (!twoPlayers) panel(18, String("Tu: ") + COLOR_NAME[human]);
-    panel(34, "Senza tempo", TFT_DARKGREY);
+    if (!twoPlayers) panel(18, String("You: ") + COLOR_NAME[human]);
+    panel(34, "No clock", TFT_DARKGREY);
   }
-  if (nMoves) panel(54, "Ultima: " + squareName(last.from) + "-" + squareName(last.to));
+  if (nMoves) panel(54, "Last: " + squareName(last.from) + "-" + squareName(last.to));
 
   if (choosingPromo) {
-    panel(66, "q donna r torre", TFT_GREEN);
-    panel(77, "b alf.  n cav.", TFT_GREEN);
+    panel(66, "q queen r rook", TFT_GREEN);
+    panel(77, "b bish. n knight", TFT_GREEN);
   } else if (flagged >= 0) {
-    panel(66, "Tempo scaduto!", TFT_RED);
-    if (result == DRAW_MATERIAL) panel(77, "Patta", TFT_GREEN);
-    else panel(77, flagged ? "Vince il Bianco" : "Vince il Nero", TFT_GREEN);
+    panel(66, "Time is up!", TFT_RED);
+    if (result == DRAW_MATERIAL) panel(77, "Draw", TFT_GREEN);
+    else panel(77, flagged ? "White wins" : "Black wins", TFT_GREEN);
   } else if (result != PLAYING) {
-    const char *msg = "Patta";
-    if (result == MATE) msg = pos.side ? "Vince il Bianco" : "Vince il Nero";
+    const char *msg = "Draw";
+    if (result == MATE) msg = pos.side ? "White wins" : "Black wins";
     panel(66, msg, TFT_GREEN);
-    if (result == MATE) panel(77, "Scacco matto");
-    if (result == STALEMATE) panel(77, "Stallo");
-    if (result == DRAW50) panel(77, "Regola 50 mosse");
-    if (result == DRAW_REP) panel(77, "Ripetizione");
-    if (result == DRAW_MATERIAL) panel(77, "Poco materiale");
+    if (result == MATE) panel(77, "Checkmate");
+    if (result == STALEMATE) panel(77, "Stalemate");
+    if (result == DRAW50) panel(77, "50-move rule");
+    if (result == DRAW_REP) panel(77, "Repetition");
+    if (result == DRAW_MATERIAL) panel(77, "Low material");
   } else if (thinking) {
-    panel(66, "Sto pensando...", TFT_ORANGE);
+    panel(66, "Thinking...", TFT_ORANGE);
   } else {
-    const char *turn = twoPlayers ? (pos.side ? "Muove il Nero" : "Muove il Bianco") : "Tocca a te";
-    panel(66, inCheck(pos, pos.side) ? "Scacco!" : turn, TFT_GREEN);
-    if (fileTyped >= 0) panel(77, String("Casa: ") + char('a' + fileTyped) + "_");
+    const char *turn = twoPlayers ? (pos.side ? "Black to move" : "White to move") : "Your turn";
+    panel(66, inCheck(pos, pos.side) ? "Check!" : turn, TFT_GREEN);
+    if (fileTyped >= 0) panel(77, String("Square: ") + char('a' + fileTyped) + "_");
   }
 
-  panel(91, "m menu  r ruota", TFT_DARKGREY);
-  if (!timed()) panel(101, "u annulla", TFT_DARKGREY);
+  panel(91, "m menu  r rotate", TFT_DARKGREY);
+  if (!timed()) panel(101, "u undo", TFT_DARKGREY);
   canvas.pushSprite(&M5Cardputer.Display, 0, 0);
 }
 
@@ -227,20 +227,20 @@ static void drawMenu() {
   canvas.drawString("CardChess", 4, 5);
   bool duo = setMode == 1;
   String items[7] = {
-      String("Modo: ") + (duo ? "1 contro 1" : "contro bot"),
-      String("Livello: ") + (duo ? "-" : LEVEL_NAME[setLevel]),
-      String("Colore: ") + (duo ? "-" : COLOR_NAME[setColor]),
-      String("Tempo: ") + timeName(setTime),
+      String("Mode: ") + (duo ? "2 players" : "vs bot"),
+      String("Level: ") + (duo ? "-" : LEVEL_NAME[setLevel]),
+      String("Color: ") + (duo ? "-" : COLOR_NAME[setColor]),
+      String("Time: ") + timeName(setTime),
       String("Volume: ") + VOL_NAME[volume],
-      String("NUOVA PARTITA"),
-      String("Continua")};
+      String("NEW GAME"),
+      String("Resume")};
   int count = started ? 7 : 6;
   for (int i = 0; i < count; i++) {
     canvas.setTextColor(i == menuRow ? TFT_GREEN : TFT_WHITE);
     canvas.drawString(String(i == menuRow ? "> " : "  ") + items[i], 2, 20 + i * 14);
   }
   canvas.setTextColor(TFT_DARKGREY);
-  canvas.drawString("; . scorri  , / cambia", 2, 122);
+  canvas.drawString("; . scroll  , / change", 2, 122);
   canvas.pushSprite(&M5Cardputer.Display, 0, 0);
 }
 
@@ -249,7 +249,7 @@ static void redraw() {
   else drawGame();
 }
 
-// scala il tempo di chi deve muovere
+// count down the clock of the side to move
 static void tick() {
   uint32_t now = millis();
   if (started && timed() && !inMenu && !gameOver()) {
@@ -259,7 +259,7 @@ static void tick() {
       flagged = pos.side;
       choosingPromo = false;
       sel = -1;
-      // se l'avversario ha solo il re la partita e' patta
+      // draw if the opponent has only the king
       int other = 0;
       for (int s = 0; s < 128; s++)
         if (!(s & 0x88) && pos.b[s] && ((pos.b[s] & BLACK_BIT) != 0) != flagged) other++;
@@ -270,7 +270,7 @@ static void tick() {
   lastTick = now;
 }
 
-// aggiorna l'orologio a schermo quando cambia
+// redraw the clock when it changes
 static void updateClock() {
   tick();
   if (timed() && !inMenu && clockKey() != shownClock) {
@@ -279,7 +279,7 @@ static void updateClock() {
   }
 }
 
-// usata dal motore mentre pensa: cosi' l'orologio continua a scorrere
+// used by the engine while thinking, so the clock keeps running
 static uint32_t searchClock() {
   updateClock();
   return millis();
@@ -307,7 +307,7 @@ static void botTurn() {
   drawGame();
   uint32_t budget = LEVEL_MS[level];
   if (timed()) {
-    // il bot gestisce il suo tempo per non perdere sull'orologio
+    // the bot manages its time so it does not lose on the clock
     uint32_t share = remain[pos.side] / 25 + TIME_INC[timeMode] * 700;
     if (share < budget) budget = share;
     if (budget < 50) budget = 50;
@@ -340,8 +340,8 @@ static void newGame() {
 }
 
 static void undo() {
-  if (timed()) return;  // con l'orologio non si annulla, come in una partita vera
-  // contro il bot torna all'ultimo turno del giocatore, in due toglie una mossa
+  if (timed()) return;  // no undo with a clock, as in a real game
+  // vs bot: back to the player's last turn; two players: undo one move
   int n = nMoves - 1;
   while (!twoPlayers && n >= 0 && (n & 1) != human) n--;
   if (n < 0) return;
@@ -399,7 +399,7 @@ static int loadSetting(const char *key, int def, int count) {
   return v >= 0 && v < count ? v : def;
 }
 
-// cambia il valore della voce di menu selezionata
+// change the selected menu item
 static void changeItem(int dir) {
   if (menuRow == 0) setMode ^= 1;
   if (menuRow == 1 && setMode == 0) setLevel = (setLevel + dir + 3) % 3;
@@ -408,7 +408,7 @@ static void changeItem(int dir) {
   if (menuRow == 4) {
     volume = (volume + dir + N_VOL) % N_VOL;
     M5Cardputer.Speaker.setVolume(VOL_VALUE[volume]);
-    beep(900, 80);  // prova del volume scelto
+    beep(900, 80);  // volume preview
   }
   saveSettings();
 }
@@ -464,7 +464,7 @@ static void handleKey(char c) {
     case '/': moveCursor(1, 0); break;
     case 'u': undo(); break;
     case 'm':
-      tick();  // nel menu l'orologio e' in pausa
+      tick();  // the clock pauses in the menu
       inMenu = true;
       menuRow = 6;
       break;
