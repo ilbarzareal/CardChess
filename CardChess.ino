@@ -8,7 +8,10 @@ SET_LOOP_TASK_STACK_SIZE(24 * 1024);
 static const int SQ = 16, BX = 2, BY = 3, PX = 136;
 static const int MAX_HIST = 600;
 
-M5Canvas canvas(&M5Cardputer.Display);
+// Senza schermo nel costruttore: l'ordine di inizializzazione degli oggetti globali
+// non e' garantito, quindi lo schermo viene indicato solo al momento del disegno.
+M5Canvas canvas;
+RTC_NOINIT_ATTR static int lastStep;  // sopravvive al riavvio: ultimo passo raggiunto
 static Position pos;
 static Move moves[MAX_HIST];
 static uint32_t hashes[MAX_HIST];
@@ -147,7 +150,7 @@ static void draw(bool thinking = false) {
     line(107, "n nuova", TFT_DARKGREY);
     line(118, "s cambia colore", TFT_DARKGREY);
   }
-  canvas.pushSprite(0, 0);
+  canvas.pushSprite(&M5Cardputer.Display, 0, 0);
 }
 
 static void refresh() {
@@ -181,7 +184,9 @@ static void newGame() {
   choosingPromo = confirmNew = false;
   cur = human ? 0x64 : 0x14;
   refresh();
+  lastStep = 3;
   draw();
+  lastStep = 4;
   botTurn();
   draw();
 }
@@ -275,7 +280,8 @@ static void showResetReason() {
   M5Cardputer.Display.setTextSize(2);
   M5Cardputer.Display.setCursor(8, 40);
   M5Cardputer.Display.printf("Reset: %d\n %s", r, n);
-  delay(4000);
+  if (r != 1) M5Cardputer.Display.printf("\n Passo: %d", lastStep);
+  delay(r == 1 ? 500 : 5000);
   M5Cardputer.Display.setTextSize(1);
 }
 
@@ -287,9 +293,12 @@ void setup() {
   M5Cardputer.Speaker.setVolume(100);
   showResetReason();
   canvas.setColorDepth(16);
+  lastStep = 1;
   canvas.createSprite(240, 135);
   canvas.setTextFont(1);
+  lastStep = 2;
   newGame();
+  lastStep = 5;
 }
 
 void loop() {
